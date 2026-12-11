@@ -1,0 +1,160 @@
+diff --git a/accounts/keystore/passphrase.go b/accounts/keystore/passphrase.go
+index 53a8758..ed951cf 100644
+--- a/accounts/keystore/passphrase.go
++++ b/accounts/keystore/passphrase.go
+@@ -29,6 +29,7 @@ import (
+ 	"crypto/rand"
+ 	"encoding/hex"
+ 	"encoding/json"
++	"errors"
+ 	"fmt"
+ 	"io"
+ 	"os"
+@@ -283,31 +284,72 @@ func decryptKeyV1(keyProtected *encryptedKeyJSONV1, auth string) (seedBytes []by
+ 	return plainText, keyId, err
+ }
+ 
++// QSC internal review fix (QSC-UP-03): KDF parameters come from the keystore
++// file, which may be untrusted (imported). Unchecked type assertions panicked
++// on a malformed file, and unbounded Argon2id parameters let a crafted file
++// exhaust memory/CPU or panic inside argon2 (t=0 or p=0). Bound them.
++const (
++	maxKeystoreArgon2idT uint64 = 64
++	maxKeystoreArgon2idM uint64 = 1 << 21 // KiB, 2 GiB
++	maxKeystoreArgon2idP uint64 = 16
++	minKeystoreSaltLen          = 16
++)
++
+ func getKDFKey(cryptoJSON CryptoJSON, auth string) ([]byte, error) {
++	if cryptoJSON.KDF != keyHeaderKDF {
++		return nil, fmt.Errorf("unsupported KDF: %s", cryptoJSON.KDF)
++	}
+ 	authArray := []byte(auth)
+-	salt, err := hex.DecodeString(cryptoJSON.KDFParams["salt"].(string))
++	saltHex, ok := cryptoJSON.KDFParams["salt"].(string)
++	if !ok {
++		return nil, errors.New("invalid KDF salt")
++	}
++	salt, err := hex.DecodeString(saltHex)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	dkLen := uint32(ensureInt(cryptoJSON.KDFParams["dklen"]))
+-
+-	if cryptoJSON.KDF == keyHeaderKDF {
+-		t := uint32(ensureInt(cryptoJSON.KDFParams["t"]))
+-		m := uint32(ensureInt(cryptoJSON.KDFParams["m"]))
+-		p := uint8(ensureInt(cryptoJSON.KDFParams["p"]))
+-		return argon2.IDKey(authArray, salt, t, m, p, dkLen), nil
++	if len(salt) < minKeystoreSaltLen {
++		return nil, errors.New("KDF salt too short")
+ 	}
+-
+-	return nil, fmt.Errorf("unsupported KDF: %s", cryptoJSON.KDF)
++	dkLen, err := ensureUint(cryptoJSON.KDFParams["dklen"], argon2idDKLen, argon2idDKLen)
++	if err != nil {
++		return nil, fmt.Errorf("invalid KDF dklen: %w", err)
++	}
++	t, err := ensureUint(cryptoJSON.KDFParams["t"], 1, maxKeystoreArgon2idT)
++	if err != nil {
++		return nil, fmt.Errorf("invalid KDF t: %w", err)
++	}
++	p, err := ensureUint(cryptoJSON.KDFParams["p"], 1, maxKeystoreArgon2idP)
++	if err != nil {
++		return nil, fmt.Errorf("invalid KDF p: %w", err)
++	}
++	m, err := ensureUint(cryptoJSON.KDFParams["m"], 1, maxKeystoreArgon2idM)
++	if err != nil {
++		return nil, fmt.Errorf("invalid KDF m: %w", err)
++	}
++	return argon2.IDKey(authArray, salt, uint32(t), uint32(m), uint8(p), uint32(dkLen)), nil
+ }
+ 
+-// TODO: can we do without this when unmarshalling dynamic JSON?
+-// why do integers in KDF params end up as float64 and not int after
+-// unmarshal?
+-func ensureInt(x any) int {
+-	res, ok := x.(int)
+-	if !ok {
+-		res = int(x.(float64))
++// ensureUint converts a JSON number (float64 after unmarshal, or int) to an
++// integer within [lo, hi], rejecting other types, fractions and out-of-range values.
++func ensureUint(x any, lo, hi uint64) (uint64, error) {
++	var v uint64
++	switch n := x.(type) {
++	case int:
++		if n < 0 {
++			return 0, errors.New("negative")
++		}
++		v = uint64(n)
++	case float64:
++		if n < 0 || n != float64(uint64(n)) || n > float64(hi) {
++			return 0, errors.New("not an integer in range")
++		}
++		v = uint64(n)
++	default:
++		return 0, errors.New("not a number")
++	}
++	if v < lo || v > hi {
++		return 0, fmt.Errorf("out of range [%d, %d]", lo, hi)
+ 	}
+-	return res
++	return v, nil
+ }
+diff --git a/go.mod b/go.mod
+index 75f4f12..d178ead 100644
+--- a/go.mod
++++ b/go.mod
+@@ -23,7 +23,7 @@ require (
+ 	github.com/golang/snappy v1.0.0
+ 	github.com/google/gofuzz v1.2.0
+ 	github.com/google/uuid v1.3.0
+-	github.com/gorilla/websocket v1.4.2
++	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
+ 	github.com/graph-gophers/graphql-go v1.3.0
+ 	github.com/hashicorp/go-bexpr v0.1.10
+ 	github.com/holiman/bloomfilter/v2 v2.0.3
+@@ -48,13 +48,13 @@ require (
+ 	github.com/theQRL/go-qrllib v0.10.0
+ 	github.com/urfave/cli/v2 v2.27.5
+ 	go.uber.org/automaxprocs v1.5.2
+-	golang.org/x/crypto v0.52.0
++	golang.org/x/crypto v0.60.0
+ 	golang.org/x/exp v0.0.0-20231006140011-7918f672742d
+-	golang.org/x/sync v0.20.0
+-	golang.org/x/sys v0.45.0
+-	golang.org/x/text v0.37.0
++	golang.org/x/sync v0.25.0
++	golang.org/x/sys v0.50.0
++	golang.org/x/text v0.44.0
+ 	golang.org/x/time v0.9.0
+-	golang.org/x/tools v0.44.0
++	golang.org/x/tools v0.52.0
+ 	google.golang.org/protobuf v1.33.0
+ 	gopkg.in/natefinch/lumberjack.v2 v2.2.1
+ )
+@@ -93,7 +93,7 @@ require (
+ 	github.com/google/pprof v0.0.0-20230207041349-798e818bf904 // indirect
+ 	github.com/influxdata/line-protocol v0.0.0-20210311194329-9aa0e372d097 // indirect
+ 	github.com/jmespath/go-jmespath v0.4.0 // indirect
+-	github.com/klauspost/compress v1.16.0 // indirect
++	github.com/klauspost/compress v1.20.5 // indirect
+ 	github.com/klauspost/cpuid/v2 v2.0.9 // indirect
+ 	github.com/kr/pretty v0.3.1 // indirect
+ 	github.com/kr/text v0.2.0 // indirect
+@@ -116,8 +116,8 @@ require (
+ 	github.com/tklauser/go-sysconf v0.3.12 // indirect
+ 	github.com/tklauser/numcpus v0.6.1 // indirect
+ 	github.com/xrash/smetrics v0.0.0-20240521201337-686a1a2994c1 // indirect
+-	golang.org/x/mod v0.35.0 // indirect
+-	golang.org/x/net v0.54.0 // indirect
++	golang.org/x/mod v0.43.0 // indirect
++	golang.org/x/net v0.63.0 // indirect
+ 	golang.org/x/xerrors v0.0.0-20220517211312-f3a8303e98df // indirect
+ 	gopkg.in/yaml.v2 v2.4.0 // indirect
+ 	gopkg.in/yaml.v3 v3.0.1 // indirect
+@@ -128,3 +128,4 @@ tool (
+ 	golang.org/x/tools/cmd/stringer
+ 	google.golang.org/protobuf/cmd/protoc-gen-go
+ )
++replace github.com/theQRL/go-qrllib => ../go-qrllib-v0.10.0-qsc
