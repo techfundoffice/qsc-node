@@ -13,18 +13,29 @@ QSC is a post-quantum proof-of-stake L1 forked from **QRL 2.0 (Project Zond)**. 
 | Genesis validators | 16 × 40,000 QSC, all operated by the QSC team (single operator) |
 | Public RPC | `POST https://quantum-solution-coin-explorer.webmaster-bc8.workers.dev/rpc/mainnet` |
 
-## What is in this repository (tag `v1.0.0-mainnet`)
+## Source (full trees, pinned commits)
+The QSC node and validator source lives on public forks of the upstream QRL repositories, one QSC commit on top of the
+pinned upstream commit. `git diff <upstream>..<qsc>` shows every QSC change.
+
+| Component | QSC commit (full source tree) | Upstream base |
+|---|---|---|
+| Execution client `gqrl` | [techfundoffice/go-qrl@af2eb1cd](https://github.com/techfundoffice/go-qrl/tree/af2eb1cd4e4989ba304279e45d661f2649ca60d1) (branch `qsc-mainnet`) | theQRL/go-qrl `f3864c46b3f94662c514105da1efaf3466394fae` |
+| Consensus `beacon-chain` + `validator` | [techfundoffice/qrysm@dbf7767e](https://github.com/techfundoffice/qrysm/tree/dbf7767ebba5d63511922d849a24b80574df5e76) (branch `qsc-mainnet`) | theQRL/qrysm `4b66929ddec8e46a9053401533a8da29c70b9831` |
+| go-qrllib for gqrl | [techfundoffice/go-qrllib@276aa9f6](https://github.com/techfundoffice/go-qrllib/tree/276aa9f6404af0e07ad29f0de6c35ea6bf9a72e1) (branch `qsc-v0.10.0`) | theQRL/go-qrllib v0.10.0 |
+| go-qrllib for qrysm | [techfundoffice/go-qrllib@0686d360](https://github.com/techfundoffice/go-qrllib/tree/0686d360c1d8a202e360342c8807621f7f94c645) (branch `qsc-v0.11.0`) | theQRL/go-qrllib v0.11.0 |
+
+Compare views: [go-qrl](https://github.com/techfundoffice/go-qrl/compare/f3864c46b3f94662c514105da1efaf3466394fae...af2eb1cd4e4989ba304279e45d661f2649ca60d1) ·
+[qrysm](https://github.com/techfundoffice/qrysm/compare/4b66929ddec8e46a9053401533a8da29c70b9831...dbf7767ebba5d63511922d849a24b80574df5e76)
+
+## What is in this repository
 | Path | Content |
 |---|---|
-| `go-qrl/` | Execution client (`gqrl`): upstream [theQRL/go-qrl](https://github.com/theQRL/go-qrl) @ `f3864c46b3f94662c514105da1efaf3466394fae` + QSC patches |
-| `qrysm/` | Consensus client (`beacon-chain`) and `validator`: upstream [theQRL/qrysm](https://github.com/theQRL/qrysm) @ `4b66929ddec8e46a9053401533a8da29c70b9831` + QSC patches |
-| `go-qrllib-v0.10.0-qsc/`, `go-qrllib-v0.11.0-qsc/` | [theQRL/go-qrllib](https://github.com/theQRL/go-qrllib) v0.10.0 / v0.11.0 + QSC-UP-05 (used via `replace` in go.mod) |
 | `mainnet/genesis.json` | Execution genesis (chain config `{"chainId":7217}`) |
-| `mainnet/config.yaml`, `mainnet/genesis.ssz` | Beacon chain config and genesis state (`genesis.ssz.gz.b64` is the same file, gzip+base64) |
+| `mainnet/config.yaml`, `mainnet/genesis.ssz.gz.b64` | Beacon chain config; beacon genesis state (gzip+base64; `base64 -d mainnet/genesis.ssz.gz.b64 \| gunzip > genesis.ssz`) |
 | `mainnet/SHA256SUMS`, `mainnet/BINARIES.sha256` | Hashes of the network files and of the deployed binaries |
-| `qsc-patches/` | The complete QSC patch set against upstream |
-| `scripts/import-source.sh` | Re-creates the source trees from the pinned upstream commits + `qsc-patches/` |
-| `scripts/build.sh` | Reproducible build; checks the result against `mainnet/BINARIES.sha256` |
+| `qsc-patches/` | The same QSC changes as plain patches against upstream |
+| `scripts/build.sh` | Reproducible build from the fork commits above; checks the result against `mainnet/BINARIES.sha256` |
+| `scripts/import-source.sh` | Alternative: rebuilds the source trees from upstream + `qsc-patches/` |
 
 ## What QSC changed vs QRL 2.0
 QSC mainnet consensus and signature code is upstream QRL. The QSC differences are:
@@ -39,16 +50,16 @@ QSC mainnet consensus and signature code is upstream QRL. The QSC differences ar
 No consensus, state, fork-choice, SSZ/RLP or signature-verification code differs from upstream.
 
 ## Where ML-DSA-87 is enforced (upstream code, unchanged)
-- `go-qrl/core/types/transaction_signing.go` `ZondSigner.Sender`: only `wallettype.ML_DSA_87` is accepted; any other scheme is rejected.
+- `go-qrl/core/types/transaction_signing.go` `ZondSigner.Sender` (L145-179): only `wallettype.ML_DSA_87` is accepted; any other scheme is rejected.
 - `go-qrl/core/types/transaction.go` `decodeTyped`: only type `0x02` transactions decode; there is no legacy/ECDSA transaction type.
 - `go-qrl/core/state_processor.go`: block processing always uses `NewZondSigner`.
 - `go-qrl/core/vm/contracts.go`: precompile set has no `ecrecover`.
 
 ## Build (reproducible)
-Linux amd64 with gcc (cgo). Go binaries embed source paths, so build at the same paths as the deployed build:
+Linux amd64 with gcc (cgo). Go binaries embed source paths and VCS info, so the script builds at the deployed paths
+(`/tmp/qsc-upgrade`) with Go 1.27.4, HEAD at the upstream base commit and the working tree at the QSC commit:
 ```bash
-git clone --branch v1.0.0-mainnet https://github.com/techfundoffice/qsc-node /tmp/qsc-upgrade/src
-bash /tmp/qsc-upgrade/src/scripts/build.sh     # downloads Go 1.27.4 (sha256-checked), builds, verifies hashes
+git clone https://github.com/techfundoffice/qsc-node && bash qsc-node/scripts/build.sh
 ```
 Expected (`mainnet/BINARIES.sha256`):
 ```
@@ -56,7 +67,7 @@ Expected (`mainnet/BINARIES.sha256`):
 ebfe50d13f5fd44f67651ce6bf49b28c1210dd7d89f062e02995ef1ba8edba4f  beacon-chain
 e6ddd66b272d27cc5098347b5a135e5b0033cdb9f5b9da64e69afe20937b7f8c  validator
 ```
-Any path works for a normal (non-bit-identical) build: `cd go-qrl && go build ./cmd/gqrl`;
+Any path works for a normal (non-bit-identical) build: clone the forks side by side as `go-qrl/`, `qrysm/`, `go-qrllib-v0.10.0-qsc/` and `go-qrllib-v0.11.0-qsc/` (the `replace` paths), then `cd go-qrl && go build ./cmd/gqrl`;
 `cd qrysm && go build -modfile=go.local.mod -tags=http2legacy ./cmd/beacon-chain ./cmd/validator`.
 
 Run a node: `gqrl init --datadir DATA mainnet/genesis.json` (prints genesis hash `e80f03..0191fc`), then `gqrl --networkid 7217 ...`
@@ -69,5 +80,5 @@ wQSC on Base is a custodial bridge operated by the QSC team.
 ## License and attribution
 This is a fork of the Quantum Resistant Ledger (QRL) software by The QRL Contributors: go-qrl (LGPL-3.0 library code,
 GPL-3.0 `cmd/`), qrysm (GPL-3.0), go-qrllib (MIT). go-qrl itself derives from go-ethereum and qrysm from Prysm. Upstream license
-files and copyright notices are kept in each directory (`go-qrl/COPYING`, `go-qrl/COPYING.LESSER`, `qrysm/LICENSE.md`,
+files and copyright notices are kept in each fork (`go-qrl/COPYING`, `go-qrl/COPYING.LESSER`, `qrysm/LICENSE.md`,
 `go-qrllib-*/LICENSE`). QSC changes are released under GPL-3.0 (see `LICENSE`). QSC is not affiliated with or endorsed by the QRL Foundation.
