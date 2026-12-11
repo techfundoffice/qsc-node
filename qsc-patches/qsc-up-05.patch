@@ -1,0 +1,28 @@
+--- a/legacywallet/xmss/wallet.go
++++ b/legacywallet/xmss/wallet.go
+@@ -231,6 +231,25 @@
+ 		return false
+ 	}
+ 
++	// QSC internal review fix (QSC-UP-05): match qrllib's XmssBase::verify and
++	// go-qrl precompile 0x07. qrllib refuses a non-zero reserved descriptor
++	// byte, any address format other than SHA256_2X, and a leaf index outside
++	// the tree; accepting them here let one signature verify under several
++	// extended public keys (and so several derived addresses).
++	if extendedPK[2] != 0 {
++		return false
++	}
++	if desc.GetAddrFormatType() != common.SHA256_2X {
++		return false
++	}
++	if len(signature) < 4 {
++		return false
++	}
++	leaf := uint32(signature[0])<<24 | uint32(signature[1])<<16 | uint32(signature[2])<<8 | uint32(signature[3])
++	if uint64(leaf) >= uint64(1)<<uint(height) {
++		return false
++	}
++
+ 	pk := extendedPK[DescriptorSize:]
+ 
+ 	return xmss.Verify(desc.hashFunction, message, signature, pk)
