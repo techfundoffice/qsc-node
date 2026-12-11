@@ -1,0 +1,31 @@
+name: import-source
+on:
+  push:
+    branches: [main]
+    paths: ['scripts/import-source.sh', '.github/workflows/import-source.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Skip if already tagged
+        id: chk
+        run: |
+          if git ls-remote --exit-code --tags origin refs/tags/v1.0.0-mainnet >/dev/null; then echo "skip=1" >> "$GITHUB_OUTPUT"; fi
+      - name: Import pinned upstream source + QSC patches
+        if: steps.chk.outputs.skip != '1'
+        run: bash scripts/import-source.sh
+      - name: Commit and tag v1.0.0-mainnet
+        if: steps.chk.outputs.skip != '1'
+        run: |
+          git config user.name "QSC release bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "QSC mainnet node source: go-qrl@f3864c46 + qrysm@4b66929d + go-qrllib v0.10.0/v0.11.0 with QSC patches (chain 7217)"
+          git tag -a v1.0.0-mainnet -m "QSC mainnet (chain 7217) node/validator source; builds bit-identical gqrl 16ee810a.., beacon-chain ebfe50d1.., validator e6ddd66b.."
+          git push origin HEAD:main
+          git push origin v1.0.0-mainnet

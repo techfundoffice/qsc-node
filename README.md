@@ -48,7 +48,7 @@ No consensus, state, fork-choice, SSZ/RLP or signature-verification code differs
 Linux amd64 with gcc (cgo). Go binaries embed source paths, so build at the same paths as the deployed build:
 ```bash
 git clone --branch v1.0.0-mainnet https://github.com/techfundoffice/qsc-node /tmp/qsc-upgrade/src
-/tmp/qsc-upgrade/src/scripts/build.sh     # downloads Go 1.27.4 (sha256-checked), builds, verifies hashes
+bash /tmp/qsc-upgrade/src/scripts/build.sh     # downloads Go 1.27.4 (sha256-checked), builds, verifies hashes
 ```
 Expected (`mainnet/BINARIES.sha256`):
 ```
